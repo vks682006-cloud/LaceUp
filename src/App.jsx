@@ -3,13 +3,16 @@ import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate, 
 import {
   Activity, ArrowDown, ArrowRight, Bell, CalendarDays, Check, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Compass, Flame, Footprints, Heart, MapPin,
-  Menu, MessageCircle, Moon, Mountain, Plus, Search, Share2, Shield, Sun,
-  SlidersHorizontal, Sparkles, Target, TrendingUp, Trophy, Users, X, Zap,
+  LogIn, LogOut, Menu, MessageCircle, Moon, Mountain, Plus, Search, Share2, Shield, Sun,
+  SlidersHorizontal, Sparkles, Target, TrendingUp, Trophy, UserRound, Users, X, Zap,
 } from 'lucide-react'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
+import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth'
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { auth, db, firebaseReady } from './firebase'
 import './App.css'
 
 const avatar = (id) => `https://i.pravatar.cc/100?img=${id}`
@@ -53,7 +56,7 @@ function RouteMap({ variant = 0, large = false, zoom = 1 }) {
   </div>
 }
 
-function Header() {
+function Header({ user, onLogout }) {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -90,8 +93,15 @@ function Header() {
       <div className="header-actions">
         <Link to="/upload" className="log-button"><Plus size={17} strokeWidth={2.5} /><span>Log activity</span></Link>
         <div className="notification-wrap"><button className="icon-btn notification-btn" aria-label="Notifications" onClick={() => setNotificationsOpen(!notificationsOpen)}><Bell size={19} /><i /></button>{notificationsOpen && <div className="notification-dropdown"><div><b>You're all caught up</b><span>Your running community is cheering you on.</span></div><Link to="/challenges" onClick={() => setNotificationsOpen(false)}>Explore challenges <ArrowRight size={13} /></Link></div>}</div>
-        <button className="profile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open profile menu"><img src={avatar(47)} alt="Maya Chen" /><ChevronDown size={14} /></button>
-        {menuOpen && <div className="profile-dropdown"><div className="dropdown-user"><img src={avatar(47)} alt="" /><div><b>Maya Chen</b><span>View your profile</span></div></div><Link to="/training" onClick={() => setMenuOpen(false)}>Training log</Link><Link to="/upload" onClick={() => setMenuOpen(false)}>Log an activity</Link></div>}
+        <div className="profile-control">
+          <button className="profile-photo" onClick={() => { setMenuOpen(false); navigate(user ? '/profile' : '/login') }} aria-label={user ? 'Open my profile' : 'Open log in'}>
+            {user ? <img src={avatar(47)} alt={user.name} /> : <span className="profile-menu-guest"><UserRound size={17} /></span>}
+          </button>
+          <button className="profile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open profile menu"><ChevronDown size={14} /></button>
+        </div>
+        {menuOpen && (user
+          ? <div className="profile-dropdown"><div className="dropdown-user"><img src={avatar(47)} alt="" /><div><b>{user.name}</b><span>{user.email}</span></div></div><Link to="/profile" onClick={() => setMenuOpen(false)}>View my profile</Link><Link to="/training" onClick={() => setMenuOpen(false)}>Training log</Link><Link to="/upload" onClick={() => setMenuOpen(false)}>Log an activity</Link><button className="profile-dropdown-action" onClick={() => { setMenuOpen(false); onLogout() }}><LogOut size={14} /> Log out</button></div>
+          : <div className="profile-dropdown"><div className="dropdown-user"><span className="dropdown-user-icon"><UserRound size={18} /></span><div><b>Guest account</b><span>Sign in to LaceUp</span></div></div><Link to="/login" onClick={() => setMenuOpen(false)}><LogIn size={14} /> Log in</Link></div>)}
       </div>
       <button className="mobile-menu icon-btn" aria-label="Toggle menu" onClick={() => setMenuOpen(!menuOpen)}><Menu size={21} /></button>
     </div>
@@ -276,6 +286,23 @@ function ActivityDetail({ activities }) {
   return <main className="page-shell detail-page"><Link to="/" className="back-link"><ArrowRight size={14} /> Back to your feed</Link><div className="detail-heading"><div className="activity-header"><AthleteAvatar src={activity.avatar} name={activity.athlete} /><div className="activity-byline"><b>{activity.athlete}</b><span>{activity.time} · {activity.location}</span></div></div><h1>{activity.title}</h1><p>{activity.description}</p></div><div className="detail-summary">{[['DISTANCE', `${activity.distance.toFixed(2)} km`], ['AVG PACE', `${activity.pace} /km`], ['MOVING TIME', activity.duration], ['ELEVATION GAIN', `${activity.elevation} m`]].map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}</div><section className="card detail-map-card"><RouteMap variant={activity.route} large /><div className="detail-map-meta"><span><i className="detail-start-dot" /> Start</span><span><i className="detail-end-dot" /> Finish</span><span><MapPin size={14} /> {activity.location}</span></div></section><div className="detail-analytics-grid"><section className="card splits-card"><div className="detail-card-heading"><div><h2>Splits</h2><p>Steady effort, one kilometer at a time.</p></div><span>KM SPLITS</span></div><div className="split-table"><div className="split-head"><span>KM</span><span>PACE</span><span>ELEV.</span><span>HEART RATE</span></div>{splits.map((split) => <div className="split-row" key={split.km}><b>{split.km}</b><span className="split-pace-value">{`4:${String(Math.round((split.pace % 1) * 60)).padStart(2, '0')}`}<i style={{ width: `${Math.min(100, 54 + split.km * 4)}%` }} /></span><span className={split.elevation > 0 ? 'elevation-up' : 'elevation-down'}>{split.elevation > 0 ? '+' : ''}{split.elevation} m</span><span>{split.hr} <small>bpm</small></span></div>)}</div></section><section className="card performance-card"><div className="detail-card-heading"><div><h2>Performance</h2><p>How the run unfolded.</p></div><select aria-label="Choose performance chart" value={chartTab} onChange={(e) => setChartTab(e.target.value)}><option>Pace & heart rate</option><option>Elevation profile</option></select></div>{chartTab === 'Elevation profile' ? <div className="performance-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><CartesianGrid vertical={false} stroke="#eff0f2" strokeDasharray="3 4" /><XAxis dataKey="distance" tickFormatter={(x) => `${x} km`} axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a909b' }} /><YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a909b' }} /><Tooltip /><Area dataKey="elevation" name="Elevation" stroke="#92b39c" fill="#e1eee5" strokeWidth={2} /></AreaChart></ResponsiveContainer></div> : <div className="performance-chart"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={chartData}><CartesianGrid vertical={false} stroke="#eff0f2" strokeDasharray="3 4" /><XAxis dataKey="distance" tickFormatter={(x) => `${x} km`} axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a909b' }} /><YAxis yAxisId="pace" reversed axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a909b' }} /><YAxis yAxisId="hr" orientation="right" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a909b' }} /><Tooltip /><Line yAxisId="pace" type="monotone" dataKey="pace" name="Pace (min/km)" stroke="#169b62" strokeWidth={2.5} dot={false} /><Area yAxisId="hr" type="monotone" dataKey="heartRate" name="Heart rate" stroke="#e9a1a1" fill="#fff1f1" strokeWidth={1.5} /></ComposedChart></ResponsiveContainer></div>}<div className="chart-legend"><span><i className="legend-orange" /> {chartTab === 'Elevation profile' ? 'Elevation (m)' : 'Pace (min/km)'}</span>{chartTab === 'Pace & heart rate' && <span><i className="legend-pink" /> Heart rate (bpm)</span>}</div><div className="detail-record"><span><Trophy size={14} fill="currentColor" /></span><div><b>{activity.pr || 'A solid effort'}</b><i>Keep showing up. It adds up.</i></div></div></section></div></main>
 }
 
+function ProfilePage({ activities, user }) {
+  return <main className="page-shell profile-page">
+    <div className="page-intro"><div><div className="eyebrow"><span className="live-dot" /> MY PROFILE</div><h1>{user?.name || 'Maya Chen'}<span className="intro-period">.</span></h1><p>Your running profile, goals, and latest progress.</p></div></div>
+    <div className="profile-page-grid">
+      <SidebarProfile activities={activities} />
+      <section className="card profile-details-card">
+        <div className="detail-card-heading"><div><h2>Profile details</h2><p>Account information</p></div></div>
+        <div className="profile-detail-row"><span>Name</span><b>{user?.name || 'Maya Chen'}</b></div>
+        <div className="profile-detail-row"><span>Email</span><b>{user?.email || 'maya@laceup.run'}</b></div>
+        <div className="profile-detail-row"><span>Location</span><b>San Francisco, CA</b></div>
+        <div className="profile-detail-row"><span>Activities</span><b>{16 + activities.length}</b></div>
+        <Link className="profile-edit-link" to="/training">View training log <ArrowRight size={14} /></Link>
+      </section>
+    </div>
+  </main>
+}
+
 function UploadActivity({ onAdd, notify }) {
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
@@ -351,7 +378,120 @@ function UploadActivity({ onAdd, notify }) {
       <aside className="upload-side"><section className="card upload-map-preview"><div className="upload-map-label"><MapPin size={14} /> ROUTE PREVIEW</div><RouteMap variant={2} /><div className="route-note"><Sparkles size={14} /><span>Your route will appear on your activity after saving.</span></div></section><section className="card gpx-card"><div className="gpx-icon"><ArrowDown size={17} /></div><h3>Already have a route?</h3><p>Upload a GPX file and we’ll add it to your activity.</p><label className="gpx-upload">{fileName ? <><Check size={15} /> {fileName}</> : <><Plus size={15} /> Choose a GPX file</>}<input type="file" accept=".gpx,application/gpx+xml" onChange={handleGpxFile} /></label><span className="gpx-help">GPX files up to 25 MB</span></section><div className="privacy-note"><Shield size={16} /><p><b>Your activity, your audience.</b><br />You’re in control of who sees every run you share.</p></div></aside></form></main>
 }
 
+function LoginPage({ onLogin }) {
+  const navigate = useNavigate()
+  const [mode, setMode] = useState('login')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setError('')
+    if (mode === 'signup' && name.trim().length < 2) {
+      setError('Please enter your name.')
+      return
+    }
+    if (!email.trim() || !password) {
+      setError('Please enter your email and password.')
+      return
+    }
+    setSubmitting(true)
+    const cleanEmail = email.trim().toLowerCase()
+    try {
+      if (!firebaseReady) {
+        onLogin({
+          name: mode === 'signup' ? name.trim() : cleanEmail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
+          email: cleanEmail,
+        })
+      } else if (mode === 'signup') {
+        const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password)
+        await updateProfile(credential.user, { displayName: name.trim() })
+        try {
+          await setDoc(doc(db, 'users', credential.user.uid), {
+            uid: credential.user.uid,
+            displayName: name.trim(),
+            email: cleanEmail,
+            createdAt: serverTimestamp(),
+          })
+        } catch {
+          setError('Your account was created, but we could not save your profile. Please try logging in again.')
+          return
+        }
+        onLogin({ name: name.trim(), email: cleanEmail })
+      } else {
+        const credential = await signInWithEmailAndPassword(auth, cleanEmail, password)
+        const profile = await getDoc(doc(db, 'users', credential.user.uid))
+        onLogin({
+          name: profile.exists()
+            ? profile.data().displayName || credential.user.displayName || cleanEmail.split('@')[0]
+            : credential.user.displayName || cleanEmail.split('@')[0],
+          email: cleanEmail,
+        })
+      }
+      navigate('/')
+    } catch (authError) {
+      const messages = {
+        'auth/email-already-in-use': 'An account already exists for this email. Please log in instead.',
+        'auth/invalid-credential': 'That email or password is incorrect.',
+        'auth/invalid-email': 'Please enter a valid email address.',
+        'auth/weak-password': 'Choose a password with at least 6 characters.',
+        'auth/too-many-requests': 'Too many attempts. Please wait a moment and try again.',
+        'auth/network-request-failed': 'Network error. Check your connection and try again.',
+        'auth/operation-not-allowed': 'Email and password sign-in is not enabled in Firebase yet.',
+      }
+      setError(messages[authError.code] || 'Unable to complete sign in. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return <main className="page-shell auth-page">
+    <section className="card auth-card">
+      <div className="auth-brand"><img className="brand-mark" src="/favicon.svg?v=4" alt="" /><span>Lace<span className="brand-light">Up</span></span></div>
+      <div className="auth-heading"><div className="eyebrow"><span className="live-dot" /> YOUR NEXT MILE STARTS HERE</div><h1>{mode === 'login' ? 'Welcome back.' : 'Create an account.'}</h1><p>{mode === 'login' ? 'Log in to get back to your running community.' : 'Join LaceUp and keep every run connected.'}</p></div>
+      {!firebaseReady && <p className="auth-config-note">Firebase isn’t configured yet. This is demo mode; set up Firebase to enable real accounts.</p>}
+      <div className="auth-tabs" role="tablist" aria-label="Account options">
+        <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'selected' : ''} onClick={() => { setMode('login'); setError('') }}><LogIn size={15} /> Log in</button>
+        <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'selected' : ''} onClick={() => { setMode('signup'); setError('') }}><UserRound size={15} /> Create account</button>
+      </div>
+      <form className="auth-form" onSubmit={handleSubmit}>
+        {mode === 'signup' && <label className="field-label">Full name<input required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Maya Chen" /></label>}
+        <label className="field-label">Email address<input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" /></label>
+        <label className="field-label">Password<input required minLength={firebaseReady ? 6 : 1} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="Enter your password" /></label>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="auth-submit" disabled={submitting} aria-label={mode === 'login' ? 'Submit login' : 'Submit account creation'}>{submitting ? 'Please wait…' : mode === 'login' ? <><LogIn size={16} /> Log in</> : <><UserRound size={16} /> Create account</>}</button>
+      </form>
+    </section>
+  </main>
+}
+
 function AppLayout() {
+  const navigate = useNavigate()
+  const [user, setUser] = useState(() => {
+    if (firebaseReady) return null
+    if (localStorage.getItem('stridepulse.loggedOut') === 'true') return null
+    try {
+      return JSON.parse(localStorage.getItem('stridepulse.user') || 'null') || { name: 'Maya Chen', email: 'maya@laceup.run' }
+    } catch {
+      return { name: 'Maya Chen', email: 'maya@laceup.run' }
+    }
+  })
+  useEffect(() => {
+    if (!firebaseReady) return undefined
+    return onAuthStateChanged(auth, (firebaseUser) => {
+      if (!firebaseUser) {
+        setUser(null)
+        return
+      }
+      setUser({
+        name: firebaseUser.displayName || firebaseUser.email.split('@')[0],
+        email: firebaseUser.email,
+      })
+    })
+  }, [])
   const [activities, setActivities] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('stridepulse.activities') || 'null')
@@ -370,7 +510,26 @@ function AppLayout() {
     localStorage.setItem('stridepulse.activities', JSON.stringify(next))
     return next
   })
-  return <><Header /><Routes><Route path="/" element={<Dashboard activities={activities} updateActivity={updateActivity} notify={notify} />} /><Route path="/training" element={<Training activities={activities} />} /><Route path="/explore" element={<Explore />} /><Route path="/challenges" element={<Challenges activities={activities} />} /><Route path="/activity/:id" element={<ActivityDetail activities={activities} />} /><Route path="/upload" element={<UploadActivity onAdd={addActivity} notify={notify} />} /><Route path="*" element={<Dashboard activities={activities} updateActivity={updateActivity} notify={notify} />} /></Routes><footer className="site-footer"><span><img className="brand-mark" src="/favicon.svg?v=4" alt="" />LaceUp</span><span>Find your pace. Find your people.</span><span>© 2025 LaceUp</span></footer>{toast && <div className="toast-message"><Check size={15} /> {toast}</div>}</>
+  const login = (nextUser) => {
+    setUser(nextUser)
+    localStorage.removeItem('stridepulse.loggedOut')
+    localStorage.setItem('stridepulse.user', JSON.stringify(nextUser))
+  }
+  const logout = async () => {
+    if (firebaseReady) {
+      try {
+        await signOut(auth)
+      } catch {
+        notify('Unable to log out. Please try again.')
+        return
+      }
+    }
+    setUser(null)
+    localStorage.setItem('stridepulse.loggedOut', 'true')
+    localStorage.removeItem('stridepulse.user')
+    navigate('/login')
+  }
+  return <><Header user={user} onLogout={logout} /><Routes><Route path="/" element={<Dashboard activities={activities} updateActivity={updateActivity} notify={notify} />} /><Route path="/training" element={<Training activities={activities} />} /><Route path="/explore" element={<Explore />} /><Route path="/challenges" element={<Challenges activities={activities} />} /><Route path="/activity/:id" element={<ActivityDetail activities={activities} />} /><Route path="/profile" element={user ? <ProfilePage activities={activities} user={user} /> : <LoginPage onLogin={login} />} /><Route path="/upload" element={<UploadActivity onAdd={addActivity} notify={notify} />} /><Route path="/login" element={<LoginPage onLogin={login} />} /><Route path="*" element={<Dashboard activities={activities} updateActivity={updateActivity} notify={notify} />} /></Routes><footer className="site-footer"><span><img className="brand-mark" src="/favicon.svg?v=4" alt="" />LaceUp</span><span>Find your pace. Find your people.</span><span>© 2025 LaceUp</span></footer>{toast && <div className="toast-message"><Check size={15} /> {toast}</div>}</>
 }
 
 function App() {

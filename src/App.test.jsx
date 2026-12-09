@@ -55,4 +55,21 @@ describe('LaceUp', () => {
 
     expect(screen.getAllByText('Test evening run').length).toBeGreaterThan(0)
   })
+
+  it('logs out and can log back in', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Open profile menu' }))
+    await user.click(screen.getByRole('button', { name: 'Log out' }))
+
+    expect(screen.getByRole('heading', { name: 'Welcome back.' })).not.toBeNull()
+    await user.type(screen.getByLabelText('Email address'), 'alex@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password')
+    await user.click(screen.getByRole('button', { name: 'Submit login' }))
+
+    expect(screen.getByRole('heading', { name: 'Your feed.' })).not.toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Open my profile' }))
+    expect(screen.getByRole('heading', { name: 'Alex.' })).not.toBeNull()
+  })
 })
